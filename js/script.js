@@ -109,6 +109,8 @@ const courses = {
     }
 };
 
+// ---------------- PROGRESS SYSTEM ----------------
+
 let progress = JSON.parse(localStorage.getItem("skillUpProgress") || "{}");
 let selectedCourses = [];
 
@@ -220,6 +222,7 @@ function toggleLesson(name, index, checked) {
     updateProgress();
 
     const quizArea = document.getElementById("quiz-" + name);
+
     if (quizArea) {
         quizArea.innerHTML = `
             <h3>Quiz - ${escapeHTML(name)}</h3>
@@ -311,6 +314,7 @@ function updateProgress() {
 
     Object.keys(courses).forEach(name => {
         const courseProgress = getCourseProgress(name);
+
         totalLessons += 5;
         completedLessons += courseProgress.lessons.length;
 
@@ -343,6 +347,8 @@ function updateProgress() {
 
     updateCertificateOptions();
 }
+
+// ---------------- CERTIFICATE SYSTEM ----------------
 
 function updateCertificateOptions() {
     const select = document.getElementById("certificateCourse");
@@ -409,4 +415,190 @@ function generateCertificate() {
     area.scrollIntoView({behavior: "smooth"});
 }
 
-initialize();
+// ---------------- LOGIN SYSTEM ----------------
+
+// Demo login using localStorage.
+// This is not real online authentication.
+
+const ACCOUNTS_KEY = "skillUpAccounts";
+const SESSION_KEY = "skillUpDemoSession";
+
+function getAccounts() {
+    try {
+        return JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || "{}");
+    } catch (error) {
+        return {};
+    }
+}
+
+function saveAccounts(accounts) {
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+}
+
+function clearLoginForm() {
+    const form = document.getElementById("loginForm");
+
+    if (form) {
+        form.reset();
+    }
+
+    document.getElementById("loginName").value = "";
+    document.getElementById("loginEmail").value = "";
+    document.getElementById("loginPassword").value = "";
+
+    document.getElementById("loginName").readOnly = false;
+    document.getElementById("loginEmail").readOnly = false;
+
+    document.getElementById("loginPassword").placeholder = "Create a password";
+}
+
+function openLogin() {
+    clearLoginForm();
+
+    document.getElementById("loginPanel").classList.remove("hidden");
+    document.getElementById("loginMessage").textContent = "";
+    document.getElementById("loginHeading").textContent =
+        "Login or Create Your SkillUp Account";
+}
+
+function closeLogin() {
+    document.getElementById("loginPanel").classList.add("hidden");
+    document.getElementById("loginMessage").textContent = "";
+}
+
+async function hashPassword(password) {
+    if (window.crypto && window.crypto.subtle) {
+        const data = new TextEncoder().encode(password);
+        const digest = await window.crypto.subtle.digest("SHA-256", data);
+
+        return Array.from(new Uint8Array(digest))
+            .map(byte => byte.toString(16).padStart(2, "0"))
+            .join("");
+    }
+
+    return password;
+}
+
+async function saveLogin(event) {
+    event.preventDefault();
+
+    const name = document.getElementById("loginName").value.trim();
+    const email = document.getElementById("loginEmail").value.trim().toLowerCase();
+    const password = document.getElementById("loginPassword").value;
+    const message = document.getElementById("loginMessage");
+
+    if (!name || !email || !password) {
+        message.textContent = "Please fill in all the details.";
+        return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        message.textContent = "Please enter a valid email address.";
+        return;
+    }
+
+    if (password.length < 6) {
+        message.textContent = "Password must contain at least 6 characters.";
+        return;
+    }
+
+    const accounts = getAccounts();
+    const passwordHash = await hashPassword(password);
+
+    // If this email already exists, check the password and log in.
+    if (accounts[email]) {
+        if (accounts[email].passwordHash !== passwordHash) {
+            message.textContent = "Incorrect password. Please try again.";
+            return;
+        }
+
+        localStorage.setItem(SESSION_KEY, email);
+        closeLogin();
+        showLoggedInUser(accounts[email]);
+        return;
+    }
+
+    // If this email is new, create a new account.
+    const account = {
+        name: name,
+        email: email,
+        passwordHash: passwordHash
+    };
+
+    accounts[email] = account;
+    saveAccounts(accounts);
+
+    localStorage.setItem(SESSION_KEY, email);
+
+    closeLogin();
+    showLoggedInUser(account);
+}
+
+function showLoggedInUser(account) {
+    document.getElementById("appContent").classList.remove("hidden");
+    document.getElementById("loginPanel").classList.add("hidden");
+
+    const loginButton = document.getElementById("loginButton");
+
+    loginButton.textContent = "Logout";
+    loginButton.onclick = logoutUser;
+
+    document.getElementById("welcomeUser").textContent =
+        "Welcome, " + account.name;
+
+    document.getElementById("studentName").value = account.name;
+
+    if (!window.skillUpInitialized) {
+        initialize();
+        window.skillUpInitialized = true;
+    }
+}
+
+function logoutUser() {
+    // Remove only the active session.
+    // Keep saved accounts so users can log in again.
+
+    localStorage.removeItem(SESSION_KEY);
+
+    document.getElementById("appContent").classList.add("hidden");
+    document.getElementById("welcomeUser").textContent = "";
+
+    document.getElementById("loginButton").textContent = "Login";
+    document.getElementById("loginButton").onclick = openLogin;
+
+    // Clear all old information for the next person.
+    clearLoginForm();
+
+    document.getElementById("studentName").value = "";
+    document.getElementById("certificateMessage").textContent = "";
+    document.getElementById("certificateArea").innerHTML = "";
+
+    openLogin();
+}
+
+function cancelLogin() {
+    const session = localStorage.getItem(SESSION_KEY);
+
+    if (session) {
+        closeLogin();
+    } else {
+        clearLoginForm();
+        closeLogin();
+        document.getElementById("appContent").classList.add("hidden");
+    }
+}
+
+function checkExistingSession() {
+    const sessionEmail = localStorage.getItem(SESSION_KEY);
+    const accounts = getAccounts();
+
+    if (sessionEmail && accounts[sessionEmail]) {
+        showLoggedInUser(accounts[sessionEmail]);
+    } else {
+        document.getElementById("appContent").classList.add("hidden");
+        openLogin();
+    }
+}
+
+// Start SkillUp after the page loads.
+document.addEventListener("DOMContentLoaded", checkExistingSession);
